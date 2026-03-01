@@ -1,0 +1,119 @@
+clear; clc; close all
+
+%% PARAMETERS
+grid_size = 50;      % km
+dt = 1;              % time step (s)
+T = 2000;            % simulation time
+t = 0:dt:T;
+
+% detection sizes (modifiable)
+fire_detect = 5;
+person_detect = 3;
+
+%% PID gains
+Kp = 0.5;
+Ki = 0.01;
+Kd = 0.5;
+
+%% initial position
+x = 0; 
+y = 0;
+
+vx = 0; 
+vy = 0;
+
+int_ex = 0;
+int_ey = 0;
+prev_ex = 0;
+prev_ey = 0;
+
+%% create zigzag trajectory
+spacing = 5;  % distance between passes
+x_ref = [];
+y_ref = [];
+
+for i = 0:spacing:grid_size
+    if mod(i/spacing,2)==0
+        x_ref = [x_ref 0:grid_size];
+        y_ref = [y_ref i*ones(1,grid_size+1)];
+    else
+        x_ref = [x_ref grid_size:-1:0];
+        y_ref = [y_ref i*ones(1,grid_size+1)];
+    end
+end
+
+%% prepare figure
+figure
+axis([0 grid_size 0 grid_size])
+hold on
+grid on
+
+filename = 'drone.gif';
+
+%% SIMULATION LOOP
+for k = 1:min(length(x_ref),length(t))
+
+    %% reference
+    xr = x_ref(k);
+    yr = y_ref(k);
+
+    %% wind disturbance
+    wind_x = 0.2*sin(0.05*k);
+    wind_y = 0.2*cos(0.05*k);
+
+    %% GPS model
+    gps_connected = rand > 0.2;
+
+    if gps_connected
+        noise_x = 0.05*randn;
+        noise_y = 0.05*randn;
+    else
+        noise_x = 0.25*randn;
+        noise_y = 0.25*randn;
+    end
+
+    %% measured position
+    x_meas = x + noise_x;
+    y_meas = y + noise_y;
+
+    %% error
+    ex = xr - x_meas;
+    ey = yr - y_meas;
+
+    %% PID
+    int_ex = int_ex + ex*dt;
+    int_ey = int_ey + ey*dt;
+
+    der_ex = (ex - prev_ex)/dt;
+    der_ey = (ey - prev_ey)/dt;
+
+    ux = Kp*ex + Ki*int_ex + Kd*der_ex;
+    uy = Kp*ey + Ki*int_ey + Kd*der_ey;
+
+    prev_ex = ex;
+    prev_ey = ey;
+
+    %% update velocity & position
+    vx = ux + wind_x;
+    vy = uy + wind_y;
+
+    x = x + vx*dt;
+    y = y + vy*dt;
+
+    %% plot drone
+    plot(x,y,'bo','MarkerFaceColor','b')
+    plot(xr,yr,'rx')
+
+    drawnow
+
+    %% save GIF
+    frame = getframe(gcf);
+    im = frame2im(frame);
+    [A,map] = rgb2ind(im,256);
+
+    if k == 1
+        imwrite(A,map,filename,'gif','LoopCount',Inf,'DelayTime',0.05);
+    else
+        imwrite(A,map,filename,'gif','WriteMode','append','DelayTime',0.05);
+    end
+end
